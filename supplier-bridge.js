@@ -45,7 +45,12 @@
   const BACKGROUND_TIMEOUT_MS = 30000;
   const BACKGROUND_SOURCES = ["gelato"];
   /* Owner decision 2026-10-17: only the store's real CJ products are shown; Printify/Gelato/Printful (POD merch) are off. */
-  const SOURCE_ORDER = ["cj"];
+  /* 2026-12-08: Willy approved publishing Ludispel's 16 EU-printed Printify products with the store's own design, INCLUDING the mugs. Printify is on, but only for the ids in PRINTIFY_ALLOW. */
+  const SOURCE_ORDER = ["cj", "printify"];
+  /* Explicit allow-list (08.12): EU print location only (Germany / Czech Republic). Any other Printify item (e.g. unpriced rows) stays invisible. */
+  const PRINTIFY_ALLOW = new Set(["pfy-kids-mug-std", "pfy-kids-mug-eu", "pfy-kids-tote", "pfy-kids-poster-art", "pfy-kids-poster-type", "pfy-kids-journal", "pfy-kids-sticker", "pfy-kids-kids-tee-xs", "pfy-kids-kids-tee-s", "pfy-kids-kids-tee-m", "pfy-kids-kids-tee-l", "pfy-kids-kids-tee-xl", "pfy-kids-tee-white-s", "pfy-kids-tee-white-m", "pfy-kids-tee-white-l", "pfy-kids-tee-white-xl"]);
+  const PRINTIFY_EU_ORIGINS = new Set(["Germany", "Czech Republic"]);
+  function printifyAllowed(item) { return Boolean(item) && PRINTIFY_ALLOW.has(String(item.id)) && PRINTIFY_EU_ORIGINS.has(String(item.origin || "")); }
   /** Customer-facing (Norwegian) names for supplier category values. Per-store overrides: config.catMap. */
   const CAT_NB = {
     "apparel": "Klær",
@@ -346,17 +351,18 @@
   async function loadPodCatalog(provider, category, query) {
     if (!SOURCE_ORDER.includes(provider)) return []; // POD sources disabled: no request, nothing rendered
     const q = encodeURIComponent(podQuery(query || ""));
-    const apiItems = await loadApiProducts(ENDPOINTS[provider] + "?q=" + q, BACKGROUND_SOURCES.includes(provider) ? BACKGROUND_TIMEOUT_MS : SOURCE_TIMEOUT_MS);
+    let apiItems = await loadApiProducts(ENDPOINTS[provider] + "?q=" + q, BACKGROUND_SOURCES.includes(provider) ? BACKGROUND_TIMEOUT_MS : SOURCE_TIMEOUT_MS);
+    if (provider === "printify") apiItems = apiItems.filter(printifyAllowed); // only the approved EU-printed products
     if (apiItems.length) {
       return apiItems.map((item, index) => curated({ ...item, provider }, index, category, provider)).filter(item => item.base > 0).slice(0, 50);
     }
     // Printify may still use curated selected JSON. Gelato/Printful NEVER use *-selected clones.
     if (provider === "printify") {
-      const selected = await loadJson(LOCAL_FILES.printify);
+      const selected = (await loadJson(LOCAL_FILES.printify)).filter(printifyAllowed);
       if (selected.length) {
         return selected.map((item, index) => curated(item, index, category, provider)).filter(item => item.base > 0).slice(0, 50);
       }
-      const fallback = await loadJson(LOCAL_FILES.printifyFallback);
+      const fallback = (await loadJson(LOCAL_FILES.printifyFallback)).filter(printifyAllowed);
       return fallback.map((item, index) => curated(item, index, category, provider)).filter(item => item.base > 0).slice(0, 50);
     }
     // Empty local fallback only (never gelato-selected / printful-selected)
@@ -413,7 +419,7 @@
   /* Storefront rule: image required; hide non-toy POD junk (magnets, decals, luggage tags, AirPods cases). */
   /* 2026-10-31 (sincert): only products with a confirmed certificate are shown. Restore with restaurar_por_sku.py. */
   const NORDIC_CERT_ONLY = true;
-  const NORDIC_CERTIFIED = new Set(["2607020933141615900", "CJYD296469001AZ", "1408018741505167360", "CJCC119018401AZ", "2408230256271623000", "CJYD211794201AZ", "1601402345475289088", "CJYZ163405501AZ", "14393391831478615224", "29073663887867318750", "29696818241309025177", "44980692384357936447", "70036158851576615832", "pfy-kids-journal", "pfy-kids-poster-art", "pfy-kids-poster-type", "pfy-kids-sticker", "pfy-kids-tote", "20712657055310011788", "65086397400052577871", "68940037640159935408", "70695741608914560709", "pfy-kids-tee-white-l", "pfy-kids-tee-white-m", "pfy-kids-tee-white-s", "pfy-kids-tee-white-xl"]);
+  const NORDIC_CERTIFIED = new Set(["2607020933141615900", "CJYD296469001AZ", "1408018741505167360", "CJCC119018401AZ", "2408230256271623000", "CJYD211794201AZ", "1601402345475289088", "CJYZ163405501AZ", "14393391831478615224", "29073663887867318750", "29696818241309025177", "44980692384357936447", "70036158851576615832", "pfy-kids-journal", "pfy-kids-poster-art", "pfy-kids-poster-type", "pfy-kids-sticker", "pfy-kids-tote", "20712657055310011788", "65086397400052577871", "68940037640159935408", "70695741608914560709", "pfy-kids-tee-white-l", "pfy-kids-tee-white-m", "pfy-kids-tee-white-s", "pfy-kids-tee-white-xl", "pfy-kids-mug-std", "pfy-kids-mug-eu", "pfy-kids-kids-tee-xs", "pfy-kids-kids-tee-s", "pfy-kids-kids-tee-m", "pfy-kids-kids-tee-l", "pfy-kids-kids-tee-xl"]);
   function certified(item) { return !NORDIC_CERT_ONLY || [item.externalId, item.cjPid, item.id, item.sku].some(v => v != null && NORDIC_CERTIFIED.has(String(v))); }
   function storefrontItem() {
     return item => Boolean(item && item.image && !isHiddenProduct(item) && certified(item));
